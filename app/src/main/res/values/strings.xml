@@ -27,4 +27,10 @@
     <string name="notification_permission_denied">Notifications are off. The timer will still run, but the countdown and controls won\'t appear in the notification shade.</string>
     <string name="btn_allow_notifications">Allow</string>
     <string name="btn_open_settings">Settings</string>
+    <string name="cd_locked_screen_help">Locked screen setup help</string>
+    <string name="locked_setup_title">Locked screen setup</string>
+    <string name="locked_setup_body">1. If the timer notification is missing on the lock screen, turn off \"Silent notification\" and allow lock screen notifications.\n\n2. If the timer doesn\'t stop media while locked, allow background activity (and Autostart, if your phone has it).\n\nSetting names vary by phone.</string>
+    <string name="btn_notification_settings">Notification settings</string>
+    <string name="btn_app_settings">App settings</string>
+    <string name="btn_dismiss">Dismiss</string>
 </resources>

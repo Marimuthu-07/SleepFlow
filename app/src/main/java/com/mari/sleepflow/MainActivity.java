@@ -45,6 +45,11 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
 
     private MaterialCardView cardPermissionWarning;
     private MaterialButton btnEnableNotifications;
+    private MaterialButton btnLockedSetupHelp;
+    private MaterialCardView cardLockedSetup;
+    private MaterialButton btnDismissLockedSetup;
+    private MaterialButton btnOpenNotificationSettings;
+    private MaterialButton btnOpenAppSettings;
     private TextView tvStatus;
     private TextView tvRemainingTime;
     private MaterialButtonToggleGroup togglePresets;
@@ -109,6 +114,7 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
         loadSavedDuration();
         requestNotificationPermissionIfNeeded();
         updateNotificationPermissionBanner();
+        updateLockedSetupCard();
     }
 
     @Override
@@ -173,6 +179,11 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
     private void bindViews() {
         cardPermissionWarning = findViewById(R.id.cardPermissionWarning);
         btnEnableNotifications = findViewById(R.id.btnEnableNotifications);
+        btnLockedSetupHelp = findViewById(R.id.btnLockedSetupHelp);
+        cardLockedSetup = findViewById(R.id.cardLockedSetup);
+        btnDismissLockedSetup = findViewById(R.id.btnDismissLockedSetup);
+        btnOpenNotificationSettings = findViewById(R.id.btnOpenNotificationSettings);
+        btnOpenAppSettings = findViewById(R.id.btnOpenAppSettings);
         tvStatus = findViewById(R.id.tvStatus);
         tvRemainingTime = findViewById(R.id.tvRemainingTime);
         togglePresets = findViewById(R.id.togglePresets);
@@ -185,6 +196,10 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
 
     private void setupListeners() {
         btnEnableNotifications.setOnClickListener(v -> onEnableNotificationsClicked());
+        btnLockedSetupHelp.setOnClickListener(v -> onLockedSetupHelpClicked());
+        btnDismissLockedSetup.setOnClickListener(v -> onDismissLockedSetupClicked());
+        btnOpenNotificationSettings.setOnClickListener(v -> openNotificationSettings());
+        btnOpenAppSettings.setOnClickListener(v -> openAppDetailsSettings());
 
         togglePresets.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (isUpdatingProgrammatically || !isChecked) {
@@ -279,10 +294,30 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
         if (intent.resolveActivity(getPackageManager()) != null) {
             startActivity(intent);
         } else {
-            Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-            fallback.setData(Uri.fromParts("package", getPackageName(), null));
-            startActivity(fallback);
+            openAppDetailsSettings();
         }
+    }
+
+    private void openAppDetailsSettings() {
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        intent.setData(Uri.fromParts("package", getPackageName(), null));
+        startActivity(intent);
+    }
+
+    private void onLockedSetupHelpClicked() {
+        boolean shouldShow = cardLockedSetup.getVisibility() != View.VISIBLE;
+        timerPreferences.setLockedSetupDismissed(!shouldShow);
+        updateLockedSetupCard();
+    }
+
+    private void onDismissLockedSetupClicked() {
+        timerPreferences.setLockedSetupDismissed(true);
+        updateLockedSetupCard();
+    }
+
+    private void updateLockedSetupCard() {
+        boolean visible = !timerPreferences.isLockedSetupDismissed();
+        cardLockedSetup.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
     private void loadSavedDuration() {

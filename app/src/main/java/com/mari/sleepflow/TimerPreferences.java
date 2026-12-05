@@ -16,6 +16,7 @@ public class TimerPreferences {
     private static final String KEY_LAST_DURATION_MINUTES = "last_duration_minutes";
     private static final String KEY_ASKED_NOTIF_PERMISSION = "asked_notif_permission";
     private static final String KEY_PENDING_ORIGINAL_VOLUME = "pending_original_volume";
+    private static final String KEY_LOCKED_SETUP_DISMISSED = "locked_setup_dismissed";
     public static final int NO_SAVED_VOLUME = -1;
 
     private final SharedPreferences prefs;
@@ -55,6 +56,14 @@ public class TimerPreferences {
 
     public void clearPendingOriginalVolume() {
         prefs.edit().remove(KEY_PENDING_ORIGINAL_VOLUME).apply();
+    }
+
+    public boolean isLockedSetupDismissed() {
+        return prefs.getBoolean(KEY_LOCKED_SETUP_DISMISSED, false);
+    }
+
+    public void setLockedSetupDismissed(boolean dismissed) {
+        prefs.edit().putBoolean(KEY_LOCKED_SETUP_DISMISSED, dismissed).apply();
     }
 
     private int clampMinutes(int minutes) {
