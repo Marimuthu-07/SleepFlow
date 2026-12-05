@@ -2,7 +2,8 @@
     <string name="app_name">SleepFlow</string>
     <string name="subtitle_ready">Fade out and pause media when time is up</string>
     <string name="status_idle">Ready</string>
-    <string name="status_running_preview">Timer preview active (service added in Step 2)</string>
+    <string name="status_running">Timer running</string>
+    <string name="status_finished">Timer finished</string>
     <string name="label_presets">Quick presets</string>
     <string name="preset_15">15 min</string>
     <string name="preset_30">30 min</string>
@@ -15,4 +16,8 @@
     <string name="btn_add_five">+5 min</string>
     <string name="btn_cancel">Cancel</string>
     <string name="default_timer_display">00:30:00</string>
+    <string name="notification_channel_name">Sleep Timer</string>
+    <string name="notification_channel_description">Keeps the sleep timer running while the screen is off</string>
+    <string name="notification_title">SleepFlow</string>
+    <string name="notification_text_running">Sleep timer active — tap to open</string>
 </resources>

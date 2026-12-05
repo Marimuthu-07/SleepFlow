@@ -1,6 +1,11 @@
 package com.mari.sleepflow;
 
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
 import android.os.Bundle;
+import android.os.IBinder;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.inputmethod.EditorInfo;
@@ -8,6 +13,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -21,10 +27,9 @@ import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.Locale;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends AppCompatActivity implements SleepTimerService.TimerListener {
 
     private static final long MILLIS_PER_MINUTE = 60_000L;
-    private static final long FIVE_MINUTES_MILLIS = 5 * MILLIS_PER_MINUTE;
 
     private TimerPreferences timerPreferences;
 
@@ -38,9 +43,28 @@ public class MainActivity extends AppCompatActivity {
     private MaterialButton btnCancel;
 
     private int selectedMinutes;
-    private long previewRemainingMillis;
-    private boolean isPreviewRunning = false;
+    private boolean isServiceRunning = false;
     private boolean isUpdatingProgrammatically = false;
+
+    private SleepTimerService timerService;
+    private boolean isBound = false;
+
+    private final ServiceConnection serviceConnection = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder service) {
+            SleepTimerService.LocalBinder binder = (SleepTimerService.LocalBinder) service;
+            timerService = binder.getService();
+            isBound = true;
+            timerService.setListener(MainActivity.this);
+            syncUiFromService();
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            timerService = null;
+            isBound = false;
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,6 +88,44 @@ public class MainActivity extends AppCompatActivity {
         bindViews();
         setupListeners();
         loadSavedDuration();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Intent serviceIntent = new Intent(this, SleepTimerService.class);
+        bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE);
+    }
+
+    @Override
+    protected void onStop() {
+        if (isBound) {
+            if (timerService != null) {
+                timerService.setListener(null);
+            }
+            unbindService(serviceConnection);
+            isBound = false;
+            timerService = null;
+        }
+        super.onStop();
+    }
+
+    @Override
+    public void onTimerTick(long remainingMillis) {
+        updateUiForRunning(remainingMillis);
+    }
+
+    @Override
+    public void onTimerStopped(boolean finishedNaturally) {
+        if (finishedNaturally) {
+            isServiceRunning = false;
+            tvRemainingTime.setText(formatDuration(0L));
+            tvStatus.setText(R.string.status_finished);
+            btnAddFive.setEnabled(false);
+            btnCancel.setEnabled(false);
+        } else {
+            updateUiForIdle();
+        }
     }
 
     private void bindViews() {
@@ -123,7 +185,15 @@ public class MainActivity extends AppCompatActivity {
     private void loadSavedDuration() {
         int lastMinutes = timerPreferences.getLastDurationMinutes();
         applyDurationSelection(lastMinutes, true);
-        updateUiForTimerState(false, lastMinutes * MILLIS_PER_MINUTE);
+        updateUiForIdle();
+    }
+
+    private void syncUiFromService() {
+        if (timerService != null && timerService.isRunning()) {
+            updateUiForRunning(timerService.getRemainingMillis());
+        } else {
+            updateUiForIdle();
+        }
     }
 
     private void applyDurationSelection(int minutes, boolean updateTextField) {
@@ -145,9 +215,9 @@ public class MainActivity extends AppCompatActivity {
         }
         isUpdatingProgrammatically = false;
 
-        if (!isPreviewRunning) {
-            previewRemainingMillis = minutes * MILLIS_PER_MINUTE;
-            tvRemainingTime.setText(formatDuration(previewRemainingMillis));
+        if (!isServiceRunning) {
+            tvRemainingTime.setText(formatDuration(minutes * MILLIS_PER_MINUTE));
+            tvStatus.setText(R.string.status_idle);
         }
     }
 
@@ -184,32 +254,53 @@ public class MainActivity extends AppCompatActivity {
 
         hideKeyboard();
         applyDurationSelection(validMinutes, false);
-        // Step 2 will start SleepTimerService here; for Step 1 we preview the active UI state.
-        updateUiForTimerState(true, validMinutes * MILLIS_PER_MINUTE);
+
+        long durationMillis = validMinutes * MILLIS_PER_MINUTE;
+        Intent startIntent = new Intent(this, SleepTimerService.class);
+        startIntent.setAction(SleepTimerService.ACTION_START);
+        startIntent.putExtra(SleepTimerService.EXTRA_DURATION_MILLIS, durationMillis);
+        ContextCompat.startForegroundService(this, startIntent);
+
+        updateUiForRunning(durationMillis);
     }
 
     private void onAddFiveClicked() {
-        if (!isPreviewRunning) {
-            return;
+        if (isBound && timerService != null) {
+            timerService.addFiveMinutes();
+        } else {
+            Intent addIntent = new Intent(this, SleepTimerService.class);
+            addIntent.setAction(SleepTimerService.ACTION_ADD_FIVE);
+            startService(addIntent);
         }
-        long maxMillis = TimerPreferences.MAX_DURATION_MINUTES * MILLIS_PER_MINUTE;
-        long updatedMillis = Math.min(maxMillis, previewRemainingMillis + FIVE_MINUTES_MILLIS);
-        updateUiForTimerState(true, updatedMillis);
     }
 
     private void onCancelClicked() {
-        updateUiForTimerState(false, selectedMinutes * MILLIS_PER_MINUTE);
+        if (isBound && timerService != null) {
+            timerService.cancelTimer();
+        } else {
+            Intent cancelIntent = new Intent(this, SleepTimerService.class);
+            cancelIntent.setAction(SleepTimerService.ACTION_CANCEL);
+            startService(cancelIntent);
+            updateUiForIdle();
+        }
     }
 
-    private void updateUiForTimerState(boolean isRunning, long remainingMillis) {
-        isPreviewRunning = isRunning;
-        previewRemainingMillis = remainingMillis;
+    private void updateUiForRunning(long remainingMillis) {
+        isServiceRunning = true;
         tvRemainingTime.setText(formatDuration(remainingMillis));
-        tvStatus.setText(isRunning ? R.string.status_running_preview : R.string.status_idle);
-
+        tvStatus.setText(R.string.status_running);
         btnStart.setEnabled(true);
-        btnAddFive.setEnabled(isRunning);
-        btnCancel.setEnabled(isRunning);
+        btnAddFive.setEnabled(true);
+        btnCancel.setEnabled(true);
+    }
+
+    private void updateUiForIdle() {
+        isServiceRunning = false;
+        tvRemainingTime.setText(formatDuration(selectedMinutes * MILLIS_PER_MINUTE));
+        tvStatus.setText(R.string.status_idle);
+        btnStart.setEnabled(true);
+        btnAddFive.setEnabled(false);
+        btnCancel.setEnabled(false);
     }
 
     private Integer parseValidMinutes(String rawText) {
