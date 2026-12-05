@@ -33,6 +33,11 @@ public class SleepTimerService extends Service {
 
     private static final String NOTIFICATION_CHANNEL_ID = "sleep_timer_channel";
     private static final int NOTIFICATION_ID = 1001;
+    private static final int REQUEST_CODE_OPEN_APP = 0;
+    private static final int REQUEST_CODE_ALARM_CHECK = 1;
+    private static final int REQUEST_CODE_ADD_FIVE = 2;
+    private static final int REQUEST_CODE_CANCEL = 3;
+
     private static final long DEFAULT_DURATION_MILLIS =
             TimerPreferences.DEFAULT_DURATION_MINUTES * 60_000L;
     private static final long FIVE_MINUTES_MILLIS = 5 * 60_000L;
@@ -57,6 +62,7 @@ public class SleepTimerService extends Service {
     private final Runnable tickRunnable = this::onTick;
 
     private AlarmManager alarmManager;
+    private NotificationManager notificationManager;
     private PowerManager.WakeLock wakeLock;
     private TimerListener listener;
 
@@ -68,6 +74,7 @@ public class SleepTimerService extends Service {
     public void onCreate() {
         super.onCreate();
         alarmManager = getSystemService(AlarmManager.class);
+        notificationManager = getSystemService(NotificationManager.class);
         PowerManager powerManager = getSystemService(PowerManager.class);
         if (powerManager != null) {
             wakeLock = powerManager.newWakeLock(
@@ -85,18 +92,19 @@ public class SleepTimerService extends Service {
 
         if (ACTION_START.equals(action)) {
             long durationMillis = intent.getLongExtra(EXTRA_DURATION_MILLIS, DEFAULT_DURATION_MILLIS);
-            ensureForegroundStarted();
             startTimer(durationMillis);
         } else if (ACTION_ADD_FIVE.equals(action)) {
+            ensureForegroundStarted(getRemainingMillis());
             if (isRunning) {
                 addFiveMinutes();
             } else {
-                stopSelf();
+                stopTimer(false);
             }
         } else if (ACTION_CANCEL.equals(action)) {
+            ensureForegroundStarted(0L);
             stopTimer(false);
         } else if (ACTION_ALARM_CHECK.equals(action)) {
-            ensureForegroundStarted();
+            ensureForegroundStarted(getRemainingMillis());
             if (!isRunning || getRemainingMillis() <= 0L) {
                 stopTimer(isRunning);
             } else {
@@ -152,6 +160,7 @@ public class SleepTimerService extends Service {
         long remaining = getRemainingMillis();
         acquireWakeLock(remaining + WAKE_LOCK_BUFFER_MILLIS);
         scheduleEndAlarm(endTimeElapsedMs);
+        updateNotification();
         notifyTick();
         scheduleNextTick();
     }
@@ -165,8 +174,10 @@ public class SleepTimerService extends Service {
         endTimeElapsedMs = SystemClock.elapsedRealtime() + clampedDuration;
         isRunning = true;
 
+        ensureForegroundStarted(clampedDuration);
         acquireWakeLock(clampedDuration + WAKE_LOCK_BUFFER_MILLIS);
         scheduleEndAlarm(endTimeElapsedMs);
+        updateNotification();
         notifyTick();
         scheduleNextTick();
     }
@@ -180,6 +191,7 @@ public class SleepTimerService extends Service {
             stopTimer(true);
             return;
         }
+        updateNotification();
         notifyTick();
         scheduleNextTick();
     }
@@ -218,11 +230,11 @@ public class SleepTimerService extends Service {
         stopSelf();
     }
 
-    private void ensureForegroundStarted() {
+    private void ensureForegroundStarted(long initialRemainingMillis) {
         if (isForegroundStarted) {
             return;
         }
-        Notification notification = buildBasicNotification();
+        Notification notification = buildNotification(initialRemainingMillis);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                     NOTIFICATION_ID,
@@ -235,8 +247,14 @@ public class SleepTimerService extends Service {
         isForegroundStarted = true;
     }
 
+    private void updateNotification() {
+        if (!isRunning || !isForegroundStarted || notificationManager == null) {
+            return;
+        }
+        notificationManager.notify(NOTIFICATION_ID, buildNotification(getRemainingMillis()));
+    }
+
     private void createNotificationChannel() {
-        NotificationManager notificationManager = getSystemService(NotificationManager.class);
         if (notificationManager == null) {
             return;
         }
@@ -250,26 +268,46 @@ public class SleepTimerService extends Service {
         notificationManager.createNotificationChannel(channel);
     }
 
-    private Notification buildBasicNotification() {
+    private Notification buildNotification(long remainingMillis) {
         Intent openAppIntent = new Intent(this, MainActivity.class);
         openAppIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent contentIntent = PendingIntent.getActivity(
                 this,
-                0,
+                REQUEST_CODE_OPEN_APP,
                 openAppIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
+        PendingIntent addFiveIntent = buildServiceActionIntent(ACTION_ADD_FIVE, REQUEST_CODE_ADD_FIVE);
+        PendingIntent cancelIntent = buildServiceActionIntent(ACTION_CANCEL, REQUEST_CODE_CANCEL);
+
+        String formattedTime = MainActivity.formatDuration(remainingMillis);
+        String contentText = getString(R.string.notification_text_countdown, formattedTime);
+
         return new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_timer)
                 .setContentTitle(getString(R.string.notification_title))
-                .setContentText(getString(R.string.notification_text_running))
+                .setContentText(contentText)
                 .setContentIntent(contentIntent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
+                .setSilent(true)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
+                .addAction(0, getString(R.string.btn_add_five), addFiveIntent)
+                .addAction(0, getString(R.string.btn_cancel), cancelIntent)
                 .build();
+    }
+
+    private PendingIntent buildServiceActionIntent(String action, int requestCode) {
+        Intent intent = new Intent(this, SleepTimerService.class);
+        intent.setAction(action);
+        return PendingIntent.getForegroundService(
+                this,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
     }
 
     private void acquireWakeLock(long timeoutMillis) {
@@ -316,13 +354,6 @@ public class SleepTimerService extends Service {
     }
 
     private PendingIntent buildAlarmPendingIntent() {
-        Intent intent = new Intent(this, SleepTimerService.class);
-        intent.setAction(ACTION_ALARM_CHECK);
-        return PendingIntent.getForegroundService(
-                this,
-                1,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
+        return buildServiceActionIntent(ACTION_ALARM_CHECK, REQUEST_CODE_ALARM_CHECK);
     }
 }

@@ -1,17 +1,25 @@
 package com.mari.sleepflow;
 
+import android.Manifest;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -22,6 +30,7 @@ import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
@@ -33,6 +42,8 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
 
     private TimerPreferences timerPreferences;
 
+    private MaterialCardView cardPermissionWarning;
+    private MaterialButton btnEnableNotifications;
     private TextView tvStatus;
     private TextView tvRemainingTime;
     private MaterialButtonToggleGroup togglePresets;
@@ -48,6 +59,12 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
 
     private SleepTimerService timerService;
     private boolean isBound = false;
+
+    private final ActivityResultLauncher<String> notificationPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
+                timerPreferences.setAskedNotificationPermission(true);
+                updateNotificationPermissionBanner();
+            });
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -88,6 +105,8 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
         bindViews();
         setupListeners();
         loadSavedDuration();
+        requestNotificationPermissionIfNeeded();
+        updateNotificationPermissionBanner();
     }
 
     @Override
@@ -95,6 +114,12 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
         super.onStart();
         Intent serviceIntent = new Intent(this, SleepTimerService.class);
         bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateNotificationPermissionBanner();
     }
 
     @Override
@@ -129,6 +154,8 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
     }
 
     private void bindViews() {
+        cardPermissionWarning = findViewById(R.id.cardPermissionWarning);
+        btnEnableNotifications = findViewById(R.id.btnEnableNotifications);
         tvStatus = findViewById(R.id.tvStatus);
         tvRemainingTime = findViewById(R.id.tvRemainingTime);
         togglePresets = findViewById(R.id.togglePresets);
@@ -140,6 +167,8 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
     }
 
     private void setupListeners() {
+        btnEnableNotifications.setOnClickListener(v -> onEnableNotificationsClicked());
+
         togglePresets.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (isUpdatingProgrammatically || !isChecked) {
                 return;
@@ -180,6 +209,63 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
         btnStart.setOnClickListener(v -> onStartClicked());
         btnAddFive.setOnClickListener(v -> onAddFiveClicked());
         btnCancel.setOnClickListener(v -> onCancelClicked());
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return;
+        }
+        if (hasNotificationPermission() || timerPreferences.hasAskedNotificationPermission()) {
+            return;
+        }
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+    }
+
+    private void onEnableNotificationsClicked() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || hasNotificationPermission()) {
+            updateNotificationPermissionBanner();
+            return;
+        }
+        if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                || !timerPreferences.hasAskedNotificationPermission()) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+        } else {
+            openNotificationSettings();
+        }
+    }
+
+    private void updateNotificationPermissionBanner() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || hasNotificationPermission()) {
+            cardPermissionWarning.setVisibility(View.GONE);
+            return;
+        }
+        cardPermissionWarning.setVisibility(View.VISIBLE);
+        boolean canAskAgain =
+                shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                        || !timerPreferences.hasAskedNotificationPermission();
+        btnEnableNotifications.setText(
+                canAskAgain ? R.string.btn_allow_notifications : R.string.btn_open_settings
+        );
+    }
+
+    private boolean hasNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return true;
+        }
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void openNotificationSettings() {
+        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        if (intent.resolveActivity(getPackageManager()) != null) {
+            startActivity(intent);
+        } else {
+            Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            fallback.setData(Uri.fromParts("package", getPackageName(), null));
+            startActivity(fallback);
+        }
     }
 
     private void loadSavedDuration() {

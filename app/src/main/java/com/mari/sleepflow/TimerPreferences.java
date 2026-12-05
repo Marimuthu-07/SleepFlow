@@ -14,6 +14,7 @@ public class TimerPreferences {
 
     private static final String PREFS_NAME = "sleepflow_prefs";
     private static final String KEY_LAST_DURATION_MINUTES = "last_duration_minutes";
+    private static final String KEY_ASKED_NOTIF_PERMISSION = "asked_notif_permission";
 
     private final SharedPreferences prefs;
 
@@ -28,6 +29,14 @@ public class TimerPreferences {
 
     public void setLastDurationMinutes(int minutes) {
         prefs.edit().putInt(KEY_LAST_DURATION_MINUTES, clampMinutes(minutes)).apply();
+    }
+
+    public boolean hasAskedNotificationPermission() {
+        return prefs.getBoolean(KEY_ASKED_NOTIF_PERMISSION, false);
+    }
+
+    public void setAskedNotificationPermission(boolean asked) {
+        prefs.edit().putBoolean(KEY_ASKED_NOTIF_PERMISSION, asked).apply();
     }
 
     private int clampMinutes(int minutes) {

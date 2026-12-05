@@ -17,7 +17,10 @@
     <string name="btn_cancel">Cancel</string>
     <string name="default_timer_display">00:30:00</string>
     <string name="notification_channel_name">Sleep Timer</string>
-    <string name="notification_channel_description">Keeps the sleep timer running while the screen is off</string>
+    <string name="notification_channel_description">Shows remaining time and timer controls while the countdown runs</string>
     <string name="notification_title">SleepFlow</string>
-    <string name="notification_text_running">Sleep timer active — tap to open</string>
+    <string name="notification_text_countdown">Time left: %1$s</string>
+    <string name="notification_permission_denied">Notifications are off. The timer will still run, but the countdown and controls won\'t appear in the notification shade.</string>
+    <string name="btn_allow_notifications">Allow</string>
+    <string name="btn_open_settings">Settings</string>
 </resources>
