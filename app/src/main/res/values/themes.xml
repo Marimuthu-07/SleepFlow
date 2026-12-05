@@ -1,0 +1,20 @@
+<resources>
+    <!-- Dark theme by default for comfortable bedtime use. -->
+    <style name="Base.Theme.SleepFlow" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/sleep_background</item>
+        <item name="colorSurface">@color/sleep_surface</item>
+        <item name="colorSurfaceVariant">@color/sleep_surface_variant</item>
+        <item name="colorPrimary">@color/sleep_primary</item>
+        <item name="colorOnPrimary">@color/sleep_on_primary</item>
+        <item name="colorPrimaryContainer">@color/sleep_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/sleep_on_primary_container</item>
+        <item name="colorSecondaryContainer">@color/sleep_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/sleep_on_secondary_container</item>
+        <item name="colorOnSurface">@color/sleep_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/sleep_on_surface_variant</item>
+        <item name="colorOutline">@color/sleep_outline</item>
+        <item name="colorError">@color/sleep_error</item>
+    </style>
+
+    <style name="Theme.SleepFlow" parent="Base.Theme.SleepFlow" />
+</resources>

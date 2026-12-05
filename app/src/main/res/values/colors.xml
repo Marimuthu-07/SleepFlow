@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sleep_background">#0E1118</color>
+    <color name="sleep_surface">#161B26</color>
+    <color name="sleep_surface_variant">#1F2636</color>
+    <color name="sleep_primary">#9FB4FF</color>
+    <color name="sleep_on_primary">#0F2157</color>
+    <color name="sleep_primary_container">#25366B</color>
+    <color name="sleep_on_primary_container">#DCE4FF</color>
+    <color name="sleep_secondary_container">#283044</color>
+    <color name="sleep_on_secondary_container">#D8E0F8</color>
+    <color name="sleep_on_surface">#ECEFF7</color>
+    <color name="sleep_on_surface_variant">#9CA6BD</color>
+    <color name="sleep_outline">#3B445B</color>
+    <color name="sleep_error">#FFB4AB</color>
+</resources>

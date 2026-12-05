@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">SleepFlow</string>
+    <string name="subtitle_ready">Fade out and pause media when time is up</string>
+    <string name="status_idle">Ready</string>
+    <string name="status_running_preview">Timer preview active (service added in Step 2)</string>
+    <string name="label_presets">Quick presets</string>
+    <string name="preset_15">15 min</string>
+    <string name="preset_30">30 min</string>
+    <string name="preset_45">45 min</string>
+    <string name="preset_60">60 min</string>
+    <string name="hint_custom_minutes">Custom duration (1–180 min)</string>
+    <string name="suffix_minutes">min</string>
+    <string name="error_invalid_minutes">Enter a whole number from 1 to 180</string>
+    <string name="btn_start">Start</string>
+    <string name="btn_add_five">+5 min</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="default_timer_display">00:30:00</string>
+</resources>
