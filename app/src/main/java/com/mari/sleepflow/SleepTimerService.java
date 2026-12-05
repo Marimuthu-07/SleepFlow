@@ -15,12 +15,14 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.util.Log;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
 /**
- * Foreground service that runs the sleep countdown accurately even when the screen is off.
+ * Foreground service that runs the sleep countdown accurately even when the screen is off,
+ * fades media volume over the final 30 seconds, and stops playback at zero.
  */
 public class SleepTimerService extends Service {
 
@@ -31,6 +33,14 @@ public class SleepTimerService extends Service {
 
     public static final String EXTRA_DURATION_MILLIS = "extra_duration_millis";
 
+    public enum StopReason {
+        CANCELLED,
+        FINISHED,
+        AUDIO_FOCUS_DENIED,
+        MEDIA_STILL_ACTIVE
+    }
+
+    private static final String TAG = "SleepTimerService";
     private static final String NOTIFICATION_CHANNEL_ID = "sleep_timer_channel";
     private static final int NOTIFICATION_ID = 1001;
     private static final int REQUEST_CODE_OPEN_APP = 0;
@@ -44,11 +54,12 @@ public class SleepTimerService extends Service {
     private static final long MAX_DURATION_MILLIS =
             TimerPreferences.MAX_DURATION_MINUTES * 60_000L;
     private static final long WAKE_LOCK_BUFFER_MILLIS = 15_000L;
+    private static final long STOP_VERIFY_DELAY_MILLIS = 1_000L;
 
     public interface TimerListener {
-        void onTimerTick(long remainingMillis);
+        void onTimerTick(long remainingMillis, boolean isFading);
 
-        void onTimerStopped(boolean finishedNaturally);
+        void onTimerStopped(StopReason reason);
     }
 
     public class LocalBinder extends Binder {
@@ -64,17 +75,21 @@ public class SleepTimerService extends Service {
     private AlarmManager alarmManager;
     private NotificationManager notificationManager;
     private PowerManager.WakeLock wakeLock;
+    private MediaControllerHelper mediaControllerHelper;
     private TimerListener listener;
 
     private boolean isRunning = false;
+    private boolean isStoppingMedia = false;
     private boolean isForegroundStarted = false;
     private long endTimeElapsedMs = 0L;
+    private Runnable finalizeStopRunnable;
 
     @Override
     public void onCreate() {
         super.onCreate();
         alarmManager = getSystemService(AlarmManager.class);
         notificationManager = getSystemService(NotificationManager.class);
+        mediaControllerHelper = new MediaControllerHelper(this);
         PowerManager powerManager = getSystemService(PowerManager.class);
         if (powerManager != null) {
             wakeLock = powerManager.newWakeLock(
@@ -95,19 +110,19 @@ public class SleepTimerService extends Service {
             startTimer(durationMillis);
         } else if (ACTION_ADD_FIVE.equals(action)) {
             ensureForegroundStarted(getRemainingMillis());
-            if (isRunning) {
+            if (isRunning && !isStoppingMedia) {
                 addFiveMinutes();
-            } else {
-                stopTimer(false);
+            } else if (!isRunning) {
+                stopTimer(StopReason.CANCELLED);
             }
         } else if (ACTION_CANCEL.equals(action)) {
             ensureForegroundStarted(0L);
-            stopTimer(false);
+            cancelTimer();
         } else if (ACTION_ALARM_CHECK.equals(action)) {
             ensureForegroundStarted(getRemainingMillis());
-            if (!isRunning || getRemainingMillis() <= 0L) {
-                stopTimer(isRunning);
-            } else {
+            if (!isRunning) {
+                stopTimer(StopReason.CANCELLED);
+            } else if (!isStoppingMedia) {
                 onTick();
             }
         } else if (!isRunning) {
@@ -126,20 +141,29 @@ public class SleepTimerService extends Service {
     @Override
     public void onDestroy() {
         mainHandler.removeCallbacks(tickRunnable);
+        cancelPendingStopSequence();
         cancelEndAlarm();
         releaseWakeLock();
+        mediaControllerHelper.abandonAudioFocus();
+        if (isRunning) {
+            mediaControllerHelper.restoreVolumeIfSaved();
+        }
         super.onDestroy();
     }
 
     public void setListener(@Nullable TimerListener listener) {
         this.listener = listener;
         if (listener != null && isRunning) {
-            listener.onTimerTick(getRemainingMillis());
+            listener.onTimerTick(getRemainingMillis(), isFading());
         }
     }
 
     public boolean isRunning() {
         return isRunning;
+    }
+
+    public boolean isFading() {
+        return isRunning && mediaControllerHelper.isFading();
     }
 
     public long getRemainingMillis() {
@@ -150,7 +174,7 @@ public class SleepTimerService extends Service {
     }
 
     public void addFiveMinutes() {
-        if (!isRunning) {
+        if (!isRunning || isStoppingMedia) {
             return;
         }
         long now = SystemClock.elapsedRealtime();
@@ -158,6 +182,12 @@ public class SleepTimerService extends Service {
         endTimeElapsedMs = Math.min(maxEnd, endTimeElapsedMs + FIVE_MINUTES_MILLIS);
 
         long remaining = getRemainingMillis();
+        if (remaining > MediaControllerHelper.FADE_DURATION_MILLIS) {
+            mediaControllerHelper.restoreVolumeIfSaved();
+        } else {
+            mediaControllerHelper.applyFadeStep(remaining);
+        }
+
         acquireWakeLock(remaining + WAKE_LOCK_BUFFER_MILLIS);
         scheduleEndAlarm(endTimeElapsedMs);
         updateNotification();
@@ -166,13 +196,25 @@ public class SleepTimerService extends Service {
     }
 
     public void cancelTimer() {
-        stopTimer(false);
+        cancelPendingStopSequence();
+        mediaControllerHelper.abandonAudioFocus();
+        mediaControllerHelper.restoreVolumeIfSaved();
+        stopTimer(StopReason.CANCELLED);
     }
 
     private void startTimer(long durationMillis) {
+        cancelPendingStopSequence();
+        mediaControllerHelper.abandonAudioFocus();
+        mediaControllerHelper.restoreVolumeIfSaved();
+
         long clampedDuration = Math.max(1_000L, Math.min(MAX_DURATION_MILLIS, durationMillis));
         endTimeElapsedMs = SystemClock.elapsedRealtime() + clampedDuration;
         isRunning = true;
+        isStoppingMedia = false;
+
+        if (clampedDuration <= MediaControllerHelper.FADE_DURATION_MILLIS) {
+            mediaControllerHelper.applyFadeStep(clampedDuration);
+        }
 
         ensureForegroundStarted(clampedDuration);
         acquireWakeLock(clampedDuration + WAKE_LOCK_BUFFER_MILLIS);
@@ -183,17 +225,64 @@ public class SleepTimerService extends Service {
     }
 
     private void onTick() {
-        if (!isRunning) {
+        if (!isRunning || isStoppingMedia) {
             return;
         }
         long remaining = getRemainingMillis();
         if (remaining <= 0L) {
-            stopTimer(true);
+            beginMediaStopSequence();
             return;
+        }
+        if (remaining <= MediaControllerHelper.FADE_DURATION_MILLIS) {
+            mediaControllerHelper.applyFadeStep(remaining);
         }
         updateNotification();
         notifyTick();
         scheduleNextTick();
+    }
+
+    private void beginMediaStopSequence() {
+        if (isStoppingMedia) {
+            return;
+        }
+        isStoppingMedia = true;
+        mainHandler.removeCallbacks(tickRunnable);
+        cancelEndAlarm();
+        acquireWakeLock(5_000L);
+
+        mediaControllerHelper.muteForStop();
+        boolean focusGranted = mediaControllerHelper.stopExternalPlayback();
+        if (!focusGranted) {
+            Log.e(TAG, "Audio focus request denied; media pause key was still dispatched");
+        }
+
+        updateNotification();
+        notifyTick();
+
+        finalizeStopRunnable = () -> {
+            finalizeStopRunnable = null;
+            isStoppingMedia = false;
+
+            boolean stillActive = mediaControllerHelper.logMusicActiveAfterWait();
+            mediaControllerHelper.abandonAudioFocus();
+
+            if (stillActive) {
+                // Keep volume low; MainActivity restores it on next app open.
+                stopTimer(StopReason.MEDIA_STILL_ACTIVE);
+            } else {
+                mediaControllerHelper.restoreVolumeIfSaved();
+                stopTimer(focusGranted ? StopReason.FINISHED : StopReason.AUDIO_FOCUS_DENIED);
+            }
+        };
+        mainHandler.postDelayed(finalizeStopRunnable, STOP_VERIFY_DELAY_MILLIS);
+    }
+
+    private void cancelPendingStopSequence() {
+        if (finalizeStopRunnable != null) {
+            mainHandler.removeCallbacks(finalizeStopRunnable);
+            finalizeStopRunnable = null;
+        }
+        isStoppingMedia = false;
     }
 
     private void scheduleNextTick() {
@@ -209,19 +298,20 @@ public class SleepTimerService extends Service {
 
     private void notifyTick() {
         if (listener != null) {
-            listener.onTimerTick(getRemainingMillis());
+            listener.onTimerTick(getRemainingMillis(), isFading());
         }
     }
 
-    private void stopTimer(boolean finishedNaturally) {
+    private void stopTimer(StopReason reason) {
         boolean wasRunning = isRunning;
         isRunning = false;
+        isStoppingMedia = false;
         mainHandler.removeCallbacks(tickRunnable);
         cancelEndAlarm();
         releaseWakeLock();
 
-        if (listener != null && (wasRunning || !finishedNaturally)) {
-            listener.onTimerStopped(finishedNaturally);
+        if (listener != null && (wasRunning || reason == StopReason.CANCELLED)) {
+            listener.onTimerStopped(reason);
         }
         if (isForegroundStarted) {
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -282,7 +372,10 @@ public class SleepTimerService extends Service {
         PendingIntent cancelIntent = buildServiceActionIntent(ACTION_CANCEL, REQUEST_CODE_CANCEL);
 
         String formattedTime = MainActivity.formatDuration(remainingMillis);
-        String contentText = getString(R.string.notification_text_countdown, formattedTime);
+        int textResId = isFading()
+                ? R.string.notification_text_fading
+                : R.string.notification_text_countdown;
+        String contentText = getString(textResId, formattedTime);
 
         return new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_timer)

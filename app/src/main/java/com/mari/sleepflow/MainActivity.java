@@ -41,6 +41,7 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
     private static final long MILLIS_PER_MINUTE = 60_000L;
 
     private TimerPreferences timerPreferences;
+    private MediaControllerHelper mediaControllerHelper;
 
     private MaterialCardView cardPermissionWarning;
     private MaterialButton btnEnableNotifications;
@@ -102,6 +103,7 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
         });
 
         timerPreferences = new TimerPreferences(this);
+        mediaControllerHelper = new MediaControllerHelper(this);
         bindViews();
         setupListeners();
         loadSavedDuration();
@@ -136,16 +138,31 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
     }
 
     @Override
-    public void onTimerTick(long remainingMillis) {
-        updateUiForRunning(remainingMillis);
+    public void onTimerTick(long remainingMillis, boolean isFading) {
+        updateUiForRunning(remainingMillis, isFading);
     }
 
     @Override
-    public void onTimerStopped(boolean finishedNaturally) {
-        if (finishedNaturally) {
+    public void onTimerStopped(SleepTimerService.StopReason reason) {
+        if (reason == SleepTimerService.StopReason.FINISHED) {
             isServiceRunning = false;
             tvRemainingTime.setText(formatDuration(0L));
             tvStatus.setText(R.string.status_finished);
+            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.sleep_primary));
+            btnAddFive.setEnabled(false);
+            btnCancel.setEnabled(false);
+        } else if (reason == SleepTimerService.StopReason.AUDIO_FOCUS_DENIED) {
+            isServiceRunning = false;
+            tvRemainingTime.setText(formatDuration(0L));
+            tvStatus.setText(R.string.status_audio_focus_denied);
+            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.sleep_error));
+            btnAddFive.setEnabled(false);
+            btnCancel.setEnabled(false);
+        } else if (reason == SleepTimerService.StopReason.MEDIA_STILL_ACTIVE) {
+            isServiceRunning = false;
+            tvRemainingTime.setText(formatDuration(0L));
+            tvStatus.setText(R.string.status_media_still_active);
+            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.sleep_error));
             btnAddFive.setEnabled(false);
             btnCancel.setEnabled(false);
         } else {
@@ -276,8 +293,10 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
 
     private void syncUiFromService() {
         if (timerService != null && timerService.isRunning()) {
-            updateUiForRunning(timerService.getRemainingMillis());
+            updateUiForRunning(timerService.getRemainingMillis(), timerService.isFading());
         } else {
+            // If the app was killed mid-fade before restoring volume, restore it now.
+            mediaControllerHelper.restoreVolumeIfSaved();
             updateUiForIdle();
         }
     }
@@ -304,6 +323,7 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
         if (!isServiceRunning) {
             tvRemainingTime.setText(formatDuration(minutes * MILLIS_PER_MINUTE));
             tvStatus.setText(R.string.status_idle);
+            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.sleep_primary));
         }
     }
 
@@ -347,7 +367,10 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
         startIntent.putExtra(SleepTimerService.EXTRA_DURATION_MILLIS, durationMillis);
         ContextCompat.startForegroundService(this, startIntent);
 
-        updateUiForRunning(durationMillis);
+        updateUiForRunning(
+                durationMillis,
+                durationMillis <= MediaControllerHelper.FADE_DURATION_MILLIS
+        );
     }
 
     private void onAddFiveClicked() {
@@ -371,10 +394,11 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
         }
     }
 
-    private void updateUiForRunning(long remainingMillis) {
+    private void updateUiForRunning(long remainingMillis, boolean isFading) {
         isServiceRunning = true;
         tvRemainingTime.setText(formatDuration(remainingMillis));
-        tvStatus.setText(R.string.status_running);
+        tvStatus.setText(isFading ? R.string.status_fading : R.string.status_running);
+        tvStatus.setTextColor(ContextCompat.getColor(this, R.color.sleep_primary));
         btnStart.setEnabled(true);
         btnAddFive.setEnabled(true);
         btnCancel.setEnabled(true);
@@ -384,6 +408,7 @@ public class MainActivity extends AppCompatActivity implements SleepTimerService
         isServiceRunning = false;
         tvRemainingTime.setText(formatDuration(selectedMinutes * MILLIS_PER_MINUTE));
         tvStatus.setText(R.string.status_idle);
+        tvStatus.setTextColor(ContextCompat.getColor(this, R.color.sleep_primary));
         btnStart.setEnabled(true);
         btnAddFive.setEnabled(false);
         btnCancel.setEnabled(false);

@@ -15,6 +15,8 @@ public class TimerPreferences {
     private static final String PREFS_NAME = "sleepflow_prefs";
     private static final String KEY_LAST_DURATION_MINUTES = "last_duration_minutes";
     private static final String KEY_ASKED_NOTIF_PERMISSION = "asked_notif_permission";
+    private static final String KEY_PENDING_ORIGINAL_VOLUME = "pending_original_volume";
+    public static final int NO_SAVED_VOLUME = -1;
 
     private final SharedPreferences prefs;
 
@@ -37,6 +39,22 @@ public class TimerPreferences {
 
     public void setAskedNotificationPermission(boolean asked) {
         prefs.edit().putBoolean(KEY_ASKED_NOTIF_PERMISSION, asked).apply();
+    }
+
+    public void savePendingOriginalVolume(int volume) {
+        prefs.edit().putInt(KEY_PENDING_ORIGINAL_VOLUME, Math.max(0, volume)).apply();
+    }
+
+    public int getPendingOriginalVolume() {
+        return prefs.getInt(KEY_PENDING_ORIGINAL_VOLUME, NO_SAVED_VOLUME);
+    }
+
+    public boolean hasPendingOriginalVolume() {
+        return getPendingOriginalVolume() != NO_SAVED_VOLUME;
+    }
+
+    public void clearPendingOriginalVolume() {
+        prefs.edit().remove(KEY_PENDING_ORIGINAL_VOLUME).apply();
     }
 
     private int clampMinutes(int minutes) {

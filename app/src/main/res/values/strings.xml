@@ -3,7 +3,10 @@
     <string name="subtitle_ready">Fade out and pause media when time is up</string>
     <string name="status_idle">Ready</string>
     <string name="status_running">Timer running</string>
+    <string name="status_fading">Fading volume…</string>
     <string name="status_finished">Timer finished</string>
+    <string name="status_audio_focus_denied">Timer ended — audio focus denied</string>
+    <string name="status_media_still_active">Couldn\'t pause media — volume kept low until next open</string>
     <string name="label_presets">Quick presets</string>
     <string name="preset_15">15 min</string>
     <string name="preset_30">30 min</string>
@@ -20,6 +23,7 @@
     <string name="notification_channel_description">Shows remaining time and timer controls while the countdown runs</string>
     <string name="notification_title">SleepFlow</string>
     <string name="notification_text_countdown">Time left: %1$s</string>
+    <string name="notification_text_fading">Fading volume… %1$s</string>
     <string name="notification_permission_denied">Notifications are off. The timer will still run, but the countdown and controls won\'t appear in the notification shade.</string>
     <string name="btn_allow_notifications">Allow</string>
     <string name="btn_open_settings">Settings</string>
